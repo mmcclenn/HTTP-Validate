@@ -20,11 +20,11 @@ our $VERSION = '0.982';
 
 HTTP::Validate - validate and clean HTTP parameter values according to a set of rules
 
-Version 0.982
+Version 0.985
 
 =head1 DESCRIPTION
 
-This module provides validation of HTTP request parameters against a set of
+This module provides validation of a set of parameter values against a set of
 clearly defined rules.  It is designed to work with L<Dancer>, L<Mojolicious>,
 L<Catalyst>, and similar web application frameworks, both for interactive apps
 and for data services.  It can also be used with L<CGI>, although the use of
@@ -32,6 +32,10 @@ L<CGI::Fast> or another similar solution is recommended to avoid paying the
 penalty of loading this module and initializing all of the rulesets over again
 for each request.  Both an object-oriented interface and a procedural
 interface are provided.
+
+There are several use cases for this module. It was originally designed for
+validating HTTP request parameters, but it can also be used to validate other
+sets of parameters and values, such as the body of an HTTP POST request.
 
 The rule definition mechanism is very flexible.  A ruleset can be defined once
 and used with multiple URL paths, and rulesets can be combined using the rule
@@ -543,6 +547,27 @@ with an empty value.  If the rule also includes a validator and/or a cleaner,
 the specified default value will be passed to it when the ruleset is defined.
 An exception will be thrown if the default value does not pass the validator.
 
+=head3 allow_empty
+
+If this attribute is given a true value, then if the corresponding parameter has
+the value I<undef>, that value will be reported for the parameter. Otherwise,
+parameters with an undefined value will be ignored. This attribute is useful for
+rulesets used to validate records for insertion into a database, because it
+allows nulls to be expressed as I<undef>.
+
+=head3 before
+
+This attribute can be used to change the order in which the rules are listed.
+Its value should be the name of a parameter rule or an inclusion rule in the
+same ruleset. The rule will be placed in the list immediately before the named
+rule, if it can be found. Otherwise, it will be placed at the end of the list as
+usual.
+
+=head3 note
+
+This attribute attaches an arbitrary string to the rule. It can be used to
+provide hints to other code modules as to how the rule should be displayed.
+
 =head3 undocumented
 
 If this attribute is given with a true value, then this rule will be ignored
@@ -630,7 +655,7 @@ BEGIN {
 
     @EXPORT_OK = qw(
 	define_ruleset check_params validation_settings ruleset_defined document_params
-	list_params 
+	list_params list_rules
 	INT_VALUE POS_VALUE POS_ZERO_VALUE
 	DECI_VALUE
 	ENUM_VALUE
@@ -643,8 +668,8 @@ BEGIN {
 		     ENUM_VALUE MATCH_VALUE BOOLEAN_VALUE FLAG_VALUE ANY_VALUE);
 
     %EXPORT_TAGS = (
-	keywords => [qw(define_ruleset check_params validation_settings ruleset_defined document_params
-		        list_params)],
+	keywords => [qw(define_ruleset check_params validation_settings ruleset_defined 
+			document_params list_params list_rules)],
 	validators => \@VALIDATORS,
     );
 };
@@ -1025,6 +1050,37 @@ sub list_params {
 }
 
 
+=head3 list_rules
+
+This function returns a list of the rules belonging to the specified ruleset and
+any included rulesets.
+
+    my @rules = list_rules($ruleset_name);
+
+=cut
+
+sub list_rules {
+
+    # If we were called as a method, use the object on which we were called.
+    # Otherwise, use the globally defined instance.
+    
+    my $self = ref $_[0] eq 'HTTP::Validate' ? shift : $DEFAULT_INSTANCE;
+    
+    my ($ruleset_name) = @_;
+    
+    # Make sure we have a valid ruleset, or else return false.
+    
+    return unless defined $ruleset_name;
+    
+    my $rs = $self->{RULESETS}{$ruleset_name};
+    return unless $rs;
+    
+    # Now generate the requested list.
+    
+    return $self->generate_rule_list($ruleset_name);
+}
+
+
 # Here are the implementing functions:
 # ====================================
 
@@ -1072,10 +1128,10 @@ my %DIRECTIVE = ( 'param' => 2, 'optional' => 2, 'mandatory' => 2,
 		  'together' => 2, 'at_most_one' => 2, 'ignore' => 2,
 		  'require' => 2, 'allow' => 2, 'require_one' => 2,
 		  'require_any' => 2, 'allow_one' => 2, 'content_type' => 2,
-		  'valid' => 1, 'clean' => 1, 
+		  'valid' => 1, 'clean' => 1, 'allow_empty' => 1, 'note' => 1,
 		  'multiple' => 1, 'split' => 1, 'list' => 1, 'bad_value' => 1, 
 		  'error' => 1, 'errmsg' => 1, 'warn' => 1, 'undocumented' => 1,
-		  'alias' => 1, 'key' => 1, 'default' => 1);
+		  'alias' => 1, 'key' => 1, 'default' => 1, 'before' => 1 );
 
 # Categorize the rule types
 
@@ -1198,10 +1254,39 @@ sub add_rules {
 	# If we get here, assume the item represents a rule and create a new record to
 	# represent it.
 	
-	my $rr = { rs => $rs, rn => scalar(@{$rs->{rules}}) + 1 };
-	push @{$rs->{rules}}, $rr;
+	my $rr = { rn => scalar(@{$rs->{rules}}) + 1 };
+
+	# If the item has the 'before' attribute set, add the new rule before
+	# the rule whose parameter name is equal to the value of 'before', if one
+	# such is found.
 	
-	weaken($rr->{rs});
+	my $inserted;
+	
+	if ( my $search_for = $rule->{before} )
+	{
+	    foreach my $i ( 0 .. $rs->{rules}->$#* )
+	    {
+		my $rule_i = $rs->{rules}[$i];
+		
+		if ( $rule_i->{type} eq 'param' &&
+		     $search_for eq ($rule_i->{param} || $rule_i->{optional} ||
+				     $rule_i->{mandatory}) ||
+		     $rule_i->{type} eq 'include' && 
+		     $search_for eq ($rule_i->{allow} || $rule_i->{require}) )
+		{
+		    splice $rs->{rules}->@*, $i, 0, $rr;
+		    $inserted = 1;
+		    last;
+		}
+	    }
+	}
+	
+	# Otherwise, add it to the end of the rule list.
+	
+	unless ( $inserted )
+	{
+	    push @{$rs->{rules}}, $rr;
+	}
 	
 	# Check all of the keys in the rule definition, making sure that all
 	# are valid, and determine the rule type.
@@ -1352,6 +1437,7 @@ sub add_rules {
 		{
 		    $rr->{flag} = 1 if $v eq 'FLAG_VALUE';
 		    push @{$rr->{validators}}, \&boolean_value if $v eq 'FLAG_VALUE';
+		    push @{$rr->{validators}}, \&any_value if $v eq 'ANY_VALUE' && @validators > 1;
 		}
 		
 		elsif ( defined $v )
@@ -1365,7 +1451,7 @@ sub add_rules {
 	    
 	    $rr->{$type} = 1 if $type eq 'optional' || $type eq 'mandatory';
 	    
-	    if ( $type ne 'optional' )
+	    if ( $type eq 'param' )
 	    {
 		push @{$rs->{fulfill_order}}, $typevalue unless $rs->{params}{$typevalue};
 	    }
@@ -1432,6 +1518,19 @@ sub add_rules {
 	    croak "ruleset '$typevalue' not found" unless defined $self->{RULESETS}{$typevalue};
 	    
 	    $rs->{includes}{$typevalue} = 1;
+	    
+	    # Every ruleset that was included in the named ruleset is also
+	    # recursively included in this one.
+	    
+	    my $included_rs = $self->{RULESETS}{$typevalue};
+	    
+	    if ( ref $included_rs->{includes} eq 'HASH' )
+	    {
+		foreach my $key ( keys %{$included_rs->{includes}} )
+		{
+		    $rs->{includes}{$key} = 1;
+		}
+	    }
 	}
 	
 	elsif ( $CATEGORY{$type} eq 'constraint' )
@@ -1447,7 +1546,9 @@ sub add_rules {
 	    {
 		next unless defined $arg && $arg ne '';
 		
-		croak "ruleset '$arg' was not included by any rule" unless defined $rs->{includes}{$arg};
+		croak "ruleset '$arg' was not included by any rule"
+		    unless defined $rs->{includes}{$arg};
+		
 		push @{$rr->{ruleset}}, $arg;
 	    }
 	    
@@ -1580,7 +1681,12 @@ sub add_doc {
     {
 	push @{$rs->{doc_items}}, $rr;
 	weaken $rs->{doc_items}[-1];
-	push @{$rs->{doc_items}}, process_doc($body, 1) if defined $body;
+	if ( defined $body )
+	{
+	    push @{$rs->{doc_items}}, process_doc($body, 1);
+	    $rr->{doc_ref} = \$rs->{doc_items}[-1];
+	    weaken $rs->{doc_ref};
+	}
     }
     
     # If this is an include rule, then we add a special line to include the
@@ -1767,6 +1873,39 @@ sub generate_param_list {
     }
     
     return @params;
+}
+
+
+# generate_rule_list ( ruleset )
+#
+# Generate a list of the rules contained in this ruleset and its included
+# rulesets if any. Each rule is followed by its documentation string.
+
+sub generate_rule_list {
+
+    my ($self, $rs_name, $uniq) = @_;
+
+    $uniq ||= {};
+
+    return if $uniq->{$rs_name}; $uniq->{$rs_name} = 1;
+    
+    my @rules;
+    
+    foreach my $item ( $self->{RULESETS}{$rs_name}{rules}->@* )
+    {
+	if ( ref $item && $item->{type} eq 'include' )
+	{
+	    my $included_name = $item->{allow} || $item->{require};
+	    push @rules, $self->generate_rule_list($included_name, $uniq);
+	}
+
+	elsif ( ref $item eq 'HASH' )
+	{
+	    push @rules, { %$item };
+	}
+    }
+    
+    return @rules;
 }
 
 
@@ -2015,7 +2154,7 @@ sub validate_ruleset {
 	
 	if ( $type eq 'param' )
 	{
-	    my (%names_found, @names_found, @raw_values);
+	    my (%names_found, @names_found, @raw_values, $empty_string);
 	    
 	    # Skip this rule if a previous 'ignore' was encountered.
 	    
@@ -2027,25 +2166,41 @@ sub validate_ruleset {
 	    foreach my $name ( $rr->{param}, @{$rr->{alias}} )
 	    {
 		next unless exists $vr->{raw}{$name};
+		
 		$names_found{$name} = 1;
+		
 		my $v = $vr->{raw}{$name};
-		push @raw_values, grep { defined $_ && $_ ne '' } ref $v eq 'ARRAY' ? @$v : $v;
+		
+		foreach my $subv ( ref $v eq 'ARRAY' ? @$v : $v )
+		{
+		    if ( defined $subv && $subv ne '' )
+		    {
+			push @raw_values, $subv;
+		    }
+		    
+		    elsif ( defined $subv && $subv eq '' )
+		    {
+			$empty_string = 1;
+		    }
+		}
+		
 		# Make sure this parameter exists in {ps}, but don't
 		# change its status if any.
+		
 		$vr->{ps}{$name} = undef unless exists $vr->{ps}{$name};
 	    }
 	    
 	    # If more than one of the aliases for this parameter was specified, and the 'multiple'
 	    # option was not specified, then generate an error and go on to the next rule.  We
-	    # mark the parameter status as "error" (0), and we also mark the ruleset as fulfilled (2)
-	    # if this was a 'param' or 'mandatory' rule.  This last is done to avoid generating a
-	    # spurious error message if the ruleset is not fulfilled by any other parameters.
+	    # mark the parameter status as "error" (0), and we also mark the ruleset as fulfilled
+	    # (2) if this was a 'param' rule.  This last is done to avoid generating a spurious
+	    # error message if the ruleset is not fulfilled by any other parameters.
 	    
 	    if ( keys(%names_found) > 1 && ! $rr->{multiple} )
 	    {
 		add_error($vr, $rr, 'ERR_MULT_NAMES', { param => [ sort keys %names_found ] });
 		$vr->{ps}{$param} = 0;
-		$vr->{rs}{$ruleset_name} = 2 unless $rr->{optional};
+		$vr->{rs}{$ruleset_name} = 2 unless $rr->{optional} || $rr->{mandatory};
 		next RULE;
 	    }
 	    
@@ -2067,18 +2222,19 @@ sub validate_ruleset {
 		next RULE;
 	    }
 	    
-	    # If more than one value was given and the rule does not include the 'multiple'
-	    # directive, signal an error.  We mark the parameter status as "error" (0), and we
-	    # also mark the ruleset as fulfilled (2) if this was a 'param' or 'mandatory' rule.
-	    # This last is done to avoid generating a spurious error message if the ruleset is not
-	    # fulfilled by any other parameters.
+	    # If more than one value was given and the rule does not include any of the
+	    # directives 'multiple', 'split', or 'list', signal an error. We mark the
+	    # parameter status as "error" (0), and we also mark the ruleset as fulfilled
+	    # (2) if this was a 'param' rule. This last is done to avoid generating a
+	    # spurious error message if the ruleset is not fulfilled by any other
+	    # parameters.
 	    
-	    elsif ( @raw_values > 1 && ! $rr->{multiple} )
+	    elsif ( @raw_values > 1 && ! ($rr->{multiple} || $rr->{split} || $rr->{list}) )
 	    {
 		add_error($vr, $rr, 'ERR_MULT_VALUES',
 		      { param => [ sort keys %names_found ], value => \@raw_values });
 		$vr->{ps}{$param} = 0;
-		$vr->{rs}{$ruleset_name} = 2 unless $rr->{optional};
+		$vr->{rs}{$ruleset_name} = 2 unless $rr->{optional} || $rr->{mandatory};
 		next RULE;
 	    }
 	    
@@ -2087,10 +2243,14 @@ sub validate_ruleset {
 	    
 	    if ( $rr->{split} )
 	    {
-		# Split all of the raw values, and discard empty strings.
+		# Split all of the raw string values, and discard empty strings.
+		# Unpack arrayrefs into individual values. If there are raw
+		# values but not any split values, we take the value to be the
+		# empty string.
 		
 		my @new_values = grep { defined $_ && $_ ne '' } 
 				    map { split $rr->{split}, $_ } @raw_values;
+		$empty_string = 1 if @raw_values && ! @new_values;
 		@raw_values = @new_values;
 	    }
 	    
@@ -2103,7 +2263,9 @@ sub validate_ruleset {
 	    }
 	    
 	    # At this point, if there are no values then generate an error if
-	    # the parameter is mandatory.  Otherwise just skip this rule.
+	    # the parameter is mandatory. Otherwise just skip this rule unless
+	    # this rule has the 'allow_empty' attribute and at least one of the
+	    # parameter names was specified.
 	    
 	    unless ( @raw_values )
 	    {
@@ -2111,10 +2273,9 @@ sub validate_ruleset {
 		{
 		    add_error($vr, $rr, 'ERR_MANDATORY', { param => $rr->{param} });
 		    $vr->{ps}{$param} = 0;
-		    $vr->{rs}{$ruleset_name} = 2 unless $rr->{optional};
 		}
 		
-		next RULE;
+		next RULE unless $rr->{allow_empty} && keys %names_found;
 	    }
 	    
 	    # Now indicate that at least one value was found for this
@@ -2174,15 +2335,15 @@ sub validate_ruleset {
 		
 		if ( ref $result and $result->{error} )
 		{
-		    # If the rule contains a 'warn' directive, then generate a
-		    # warning.  But the value is still bad, and will be
-		    # ignored.
+		    # If the rule contains a 'warn' directive, then generate a warning.
+		    # But the value is still bad, and will be ignored.
 		    
 		    if ( $rr->{warn} )
 		    {
 			my $msg = $rr->{warn} ne '1' ? $rr->{warn} :
 			    $rr->{ERR_INVALID} || $rr->{errmsg} || $result->{error};
-			add_warning($vr, $rr, $msg, { param => [ keys %names_found ], value => $raw_val });
+			add_warning($vr, $rr, $msg, { param => [ keys %names_found ],
+						      value => $raw_val });
 		    }
 		    
 		    # Otherwise, generate an error.
@@ -2190,25 +2351,26 @@ sub validate_ruleset {
 		    else
 		    {
 			my $msg = $rr->{ERR_INVALID} || $rr->{errmsg} || $result->{error};
-			add_error($vr, $rr, $msg, { param => [ sort keys %names_found ], value => $raw_val });
+			add_error($vr, $rr, $msg, { param => [ sort keys %names_found ],
+						    value => $raw_val });
 		    }
 		    
 		    $error_flag = 1;
 		    next VALUE;
 		}
 		
-		# If the result contains a 'warn' field, then generate a
-		# warning.  In this case, the value is still assumed to be
-		# good.
+		# If the result contains a 'warn' field, then generate a warning. In
+		# this case, the value is still assumed to be good.
 		
 		if ( ref $result and $result->{warn} )
 		{
-		    add_warning($vr, $rr, $result->{warn}, { param => [ sort keys %names_found ], value => $raw_val });
+		    add_warning($vr, $rr, $result->{warn}, { param => [ sort keys %names_found ],
+							     value => $raw_val });
 		}
 		
-		# If we get here, then the value is good.  If the result was a
-		# hash ref with a 'value' field, we use that for the clean
-		# value. Otherwise, we use the raw value.
+		# If we get here, then the value is good. If the result was a hash ref
+		# with a 'value' field, we use that for the clean value. Otherwise, we
+		# use the raw value.
 		
 		my $value = ref $result && exists $result->{value} ? $result->{value} : $raw_val;
 		
@@ -2218,6 +2380,15 @@ sub validate_ruleset {
 		$value = $rr->{cleaner}($value) if ref $rr->{cleaner} eq 'CODE';
 		
 		push @clean_values, $value;
+	    }
+	    
+	    # If no raw values were found, and this rule has the 'allow_empty'
+	    # attribute, add the empty string or the undefined value depending
+	    # on $empty_string.
+	    
+	    if ( $rr->{allow_empty} && ! @raw_values )
+	    {
+		push @clean_values, $empty_string ? '' : undef;
 	    }
 	    
 	    # If clean values were found, store them.  If multiple values are
@@ -2270,26 +2441,23 @@ sub validate_ruleset {
 	    
 	    $vr->{ps}{$param} = $error_flag ? 0 : 1;
 	    
-	    # If this rule is not 'optional', then set the status of this
-	    # ruleset to 'fulfilled' (2).  That does not mean that the validation
-	    # passes, because the parameter value may still have generated an
-	    # error.
+	    # If this rule is not 'optional' or 'mandatory', then set the status of this
+	    # ruleset to 'fulfilled' (2). That does not mean that the validation passes,
+	    # because the parameter value may still have generated an error.
 	    
-	    unless ( $rr->{optional} )
+	    unless ( $rr->{optional} || $rr->{mandatory} )
 	    {
 		$vr->{rs}{$ruleset_name} = 2;
 	    }
 	}
 	
-	# An 'ignore' directive causes the parameter to be recognized, but no
-	# cleaned value is generated and the containing ruleset is not
-	# triggered.  No error messages will be generated for this parameter,
-	# either.
+	# An 'ignore' directive causes the parameter to be recognized, but no cleaned
+	# value is generated and the containing ruleset is not triggered. No error
+	# messages will be generated for this parameter, either.
 	
 	elsif ( $rr->{type} eq 'ignore' )
 	{
-	    # Make sure that the parameter is counted as having been
-	    # recognized.
+	    # Make sure that the parameter is counted as having been recognized.
 	    
 	    foreach my $param ( @{$rr->{param}} )
 	    {
@@ -2481,7 +2649,7 @@ sub add_error {
     my $err_key = $rr->{key}				      ? $rr->{key}
 		: $rr->{type} eq 'param'		      ? $rr->{param}
 		: $rr->{type} eq 'content_type'		      ? '_content_type'     
-		:						"_$rr->{rs}{name}_$rr->{rn}";
+		:						"_$rr";
     
     # Record the error message under the key, and add the key to the error
     # list.  Other rules might later remove or alter the error
@@ -2520,7 +2688,7 @@ sub add_warning {
     my $warn_key = $rr->{key}				      ? $rr->{key}
 		 : $rr->{type} eq 'param'		      ? $rr->{param}
 		 : $rr->{type} eq 'content_type'	      ? '_content_type'     
-		 :						"_$rr->{rs}{name}_$rr->{rn}";
+		 :						"_$rr";
     
     # Record the warning message under the key.  Other rules might later
     # alter the warning message if they use the same key.
@@ -2584,6 +2752,8 @@ sub subst_error {
 	{
 	    $value = "''";
 	}
+	
+	no warnings 'uninitialized';
 	
 	$message = "$1$value$3" if defined $value and $value ne '';
     }
@@ -3149,9 +3319,16 @@ is equivalent to not specifying any validator at all.
 
 =cut
 
+sub any_value {
+
+    my ($value, $context) = @_;
+    
+    return { value => $value };
+}
+
 sub ANY_VALUE {
     
-    return 'ANY_VALUE';
+    return \&any_value;
 };
 
 
