@@ -14,24 +14,23 @@ my $case_fold = $] >= 5.016		    ? eval 'sub { return CORE::fc $_[0] }'
 	      : $INC{'Unicode/CaseFold.pm'} ? eval 'sub { return Unicode:CaseFold::fc $_[0] }'
 	      : 			      eval 'sub { return lc $_[0] }';
 
-our $VERSION = '0.982';
+our $VERSION = '0.986';
 
 =head1 NAME
 
 HTTP::Validate - validate and clean HTTP parameter values according to a set of rules
 
-Version 0.985
+Version 0.986
 
 =head1 DESCRIPTION
 
-This module provides validation of a set of parameter values against a set of
-clearly defined rules.  It is designed to work with L<Dancer>, L<Mojolicious>,
-L<Catalyst>, and similar web application frameworks, both for interactive apps
-and for data services.  It can also be used with L<CGI>, although the use of
-L<CGI::Fast> or another similar solution is recommended to avoid paying the
-penalty of loading this module and initializing all of the rulesets over again
-for each request.  Both an object-oriented interface and a procedural
-interface are provided.
+This module provides validation of a set of parameter values against a set of clearly
+defined rules. It is designed to work with L<Dancer>, L<Mojolicious>, L<Catalyst>,
+L<Web::DataService>, and similar web application frameworks, both for interactive apps
+and for data services. It can also be used with L<CGI>, although the use of L<CGI::Fast>
+or another similar solution is recommended to avoid paying the penalty of loading this
+module and initializing all of the rulesets over again for each request. Both an
+object-oriented interface and a procedural interface are provided.
 
 There are several use cases for this module. It was originally designed for
 validating HTTP request parameters, but it can also be used to validate other
@@ -64,8 +63,8 @@ then be converted to HTML, TeX, nroff, etc. as needed.
 	    "If either 'lat' or 'lng' is given, the other must be as well.",
         { param => 'id', valid => POS_VALUE },
 	    "Return the dataset with the given identifier",
-        { param => 'name', valid => STR_VALUE },
-	    "Return all datasets with the given name");
+        { param => 'name', valid => ANY_VALUE },
+	    "Return all datasets that match the given name");
     
     define_ruleset( 'display' => 
         { optional => 'full', valid => FLAG_VALUE },
@@ -73,9 +72,9 @@ then be converted to HTML, TeX, nroff, etc. as needed.
         { optional => 'short', valid => FLAG_VALUE },
 	    "If specified, then a brief summary of the datasets is returned.  No value is necessary",
         { at_most_one => ['full', 'short'] },
-        { optional => 'limit', valid => [POS_ZERO_VALUE, ENUM('all')], default => 'all',
+        { optional => 'limit', valid => [POS_ZERO_VALUE, ENUM_VALUE('all')], default => 'all',
           errmsg => "acceptable values for 'limit' are either 'all', 0, or a positive integer" },
-	    "Limits the number of results returned.  Acceptable values are 'all', 0, or a positive integer.");
+	    "Limits the number of results returned. Acceptable values are 'all', 0, or a positive integer.");
     
     define_ruleset( 'dataset_query' =>
 	"This URL queries for stored datasets.  The following parameters select the datasets",
@@ -85,11 +84,10 @@ then be converted to HTML, TeX, nroff, etc. as needed.
 	"The following optional parameters control how the data is returned:",
         { allow => 'display' });
     
-    # Validate the parameters found in %ARGS against the ruleset
-    # 'dataset_query'.  This is just one example, and in general the parameters
-    # may be found in various places depending upon which module (CGI,
-    # Dancer, Mojolicious, etc.)  you are using to accept and process HTTP
-    # requests.
+    # Validate the parameters found in %ARGS against the ruleset 'dataset_query'. This
+    # is just one example, and in general the parameters may be found in various places
+    # depending upon which module (CGI, Dancer, Mojolicious, etc.) you are using to
+    # accept and process HTTP requests.
     
     my $result = check_params('dataset_query', \%ARGS);
     
@@ -99,9 +97,13 @@ then be converted to HTML, TeX, nroff, etc. as needed.
         # request and report the error back to the end user
     }
     
-    # Otherwise, $result->values will return the cleaned parameter
-    # values for use in processing the request.
+    else
+    {
+        my %param_value = $result->values;
 
+        # do whatever is necessary to process the request
+    }
+    
 =head1 THE VALIDATION PROCESS
 
 The validation process starts with the definition of one or more sets of rules.
@@ -221,7 +223,7 @@ include additional keys to specify what are the acceptable values for this
 parameter, what error message should be returned if the parameter value is not
 acceptable, and L<many other options|/Other keys>.
 
-=head3 parameter rules
+=head3 Parameter rules
 
 The following three types of rules define the recognized parameter names.
 
@@ -262,7 +264,7 @@ presence or absence of other parameters.  If it is not, then an error message
 will be generated.  This kind of rule can be useful when validating HTML form
 submissions, for use with fields such as "name" that must always be filled in.
 
-=head3 parameter constraint rules
+=head3 Parameter constraint rules
 
 The following rule types can be used to specify additional constraints on the
 presence or absence of parameter names.
@@ -293,7 +295,7 @@ prevent requests from being rejected with "unrecognized parameter" errors in
 cases where spurious parameters may be present.  If you are specifying only one
 parameter name, it does need not be in a listref.
 
-=head3 inclusion rules
+=head3 Inclusion rules
 
 The following rule types can be used to include one ruleset inside of another.
 This allows you, for example, to define rulesets for validating different
@@ -324,7 +326,7 @@ require that the query not be empty but instead contain at least one
 significant criterion.  The parameters that count as "significant" would be
 declared by L</param> rules, the others by L</optional> rules.
 
-=head3 inclusion constraint rules
+=head3 Inclusion constraint rules
 
 The following rule types can be used to specify additional constraints on the
 inclusion of rulesets.
@@ -355,7 +357,7 @@ of the listed rulesets is fulfilled, but will pass if either none of them or
 just one of them is fulfilled.  This can be used to allow optional parameters
 from either group A or group B, but not from both groups. 
 
-=head3 other rules
+=head3 Other rules
 
 =head4 content_type
 
@@ -642,10 +644,9 @@ start with one of these special characters.
 
 =back
 
-Note that modifier rules such as C<at_most_one>, C<require_one>, etc. are
-ignored when generating documentation.  Any documentation strings following
-them will be treated as if they apply to the most recently preceding parameter
-rule or inclusion rule.
+Note that modifier rules such as C<at_most_one>, C<require_one>, etc. are not explicitly
+documented. Any documentation strings following them will be treated as if they apply to
+the most recently preceding parameter rule or inclusion rule.
 
 =cut
 
@@ -655,7 +656,7 @@ BEGIN {
 
     @EXPORT_OK = qw(
 	define_ruleset check_params validation_settings ruleset_defined document_params
-	list_params list_rules
+	list_params list_rulesets list_rules
 	INT_VALUE POS_VALUE POS_ZERO_VALUE
 	DECI_VALUE
 	ENUM_VALUE
@@ -669,7 +670,7 @@ BEGIN {
 
     %EXPORT_TAGS = (
 	keywords => [qw(define_ruleset check_params validation_settings ruleset_defined 
-			document_params list_params list_rules)],
+			document_params list_params list_rulesets list_rules)],
 	validators => \@VALIDATORS,
     );
 };
@@ -784,7 +785,7 @@ sub define_ruleset {
     
     my $self = ref $_[0] eq 'HTTP::Validate' ? shift : $DEFAULT_INSTANCE;
 
-    my ($ruleset_name, @rules) = @_;
+    my ($ruleset_name, @rest) = @_;
     
     # Next make sure we know where this is called from, for the purpose of
     # generating useful error messages.
@@ -798,9 +799,9 @@ sub define_ruleset {
     
     my $rs = $self->create_ruleset($ruleset_name, $filename, $line);
     
-    # Then add the rules.
+    # Then add the rules and documentation strings.
     
-    $self->add_rules($rs, @rules);
+    $self->add_rules($rs, @rest);
     
     # If we get here without any errors, install the ruleset and return.
     
@@ -844,7 +845,7 @@ You can use the L</passed> method on the returned object to determine if the
 validation passed or failed.  In the latter case, you can return an HTTP error
 response to the user, or perhaps redisplay a submitted form.
 
-Note that you can validate against multiple rulesets at once by defining a new
+Note that you can validate against multiple rulesets at once by defining a
 ruleset with inclusion rules referring to all of the rulesets
 you wish to validate against.
 
@@ -894,8 +895,9 @@ If specified, then unrecognized parameters will be ignored entirely.
 
 =back
 
-You may also specify one or more of the following keys, each followed by a string.  These
-allow you to redefine the messages that are generated when parameter errors are detected:
+You may also specify one or more of the following keys, each followed by a string. These
+allow you to redefine the default messages that are generated when parameter errors are
+detected:
 
 ERR_INVALID, ERR_BAD_VALUES, ERR_MULT_NAMES, ERR_MULT_VALUES, ERR_MANDATORY, ERR_TOGETHER, 
 ERR_AT_MOST, ERR_REQ_SINGLE, ERR_REQ_MULT, ERR_REQ_ONE, ERR_MEDIA_TYPE, ERR_DEFAULT
@@ -973,7 +975,7 @@ sub ruleset_defined {
 =head3 document_params
 
 This function generates L<documentation|/Documentation> for the given
-ruleset, in L<Pod|perlpod> format.  This only works if you have included
+ruleset, in L<Pod|perlpod> format.  This works best if you have included
 documentation strings in your calls to L</define_ruleset>.  The method returns
 I<undef> if the specified ruleset is not found.
 
@@ -1006,8 +1008,7 @@ sub document_params {
     
     return unless defined $ruleset_name;
     
-    my $rs = $self->{RULESETS}{$ruleset_name};
-    return unless $rs;
+    my $rs = $self->{RULESETS}{$ruleset_name} or return;
     
     # Now generate the requested documentation.
     
@@ -1041,12 +1042,28 @@ sub list_params {
     
     return unless defined $ruleset_name;
     
-    my $rs = $self->{RULESETS}{$ruleset_name};
-    return unless $rs;
+    my $rs = $self->{RULESETS}{$ruleset_name} or return;
     
     # Now generate the requested list.
     
     return $self->generate_param_list($ruleset_name);
+}
+
+
+=head3 list_rulesets
+
+This function returns a list of defined ruleset names.
+
+=cut
+
+sub list_rulesets {
+
+    # If we were called as a method, use the object on which we were called.
+    # Otherwise, use the globally defined instance.
+    
+    my $self = ref $_[0] eq 'HTTP::Validate' ? shift : $DEFAULT_INSTANCE;
+    
+    return keys %{$self->{RULESETS}};
 }
 
 
@@ -1072,8 +1089,7 @@ sub list_rules {
     
     return unless defined $ruleset_name;
     
-    my $rs = $self->{RULESETS}{$ruleset_name};
-    return unless $rs;
+    my $rs = $self->{RULESETS}{$ruleset_name} or return;
     
     # Now generate the requested list.
     
@@ -1081,8 +1097,8 @@ sub list_rules {
 }
 
 
-# Here are the implementing functions:
-# ====================================
+# Here are the implementing functions for the methods listed above:
+# =================================================================
 
 # create_ruleset ( ruleset_name, filename, line )
 # 
@@ -1096,7 +1112,8 @@ sub create_ruleset {
     # Make sure that a non-empty name was given, and that no ruleset has
     # already been defined under that name.
     
-    croak "you must provide a non-empty name for the ruleset" if $ruleset_name eq '';
+    croak "you must provide a non-empty string as the ruleset name"
+	if $ruleset_name eq '' || ref $ruleset_name;
     
     if ( exists $validator->{RULESETS}{$ruleset_name} )
     {
@@ -1124,37 +1141,40 @@ sub create_ruleset {
 # value is 2 indicate the rule type, and at most one of these may be included
 # per rule.  The others are optional.
 
-my %DIRECTIVE = ( 'param' => 2, 'optional' => 2, 'mandatory' => 2,
-		  'together' => 2, 'at_most_one' => 2, 'ignore' => 2,
-		  'require' => 2, 'allow' => 2, 'require_one' => 2,
-		  'require_any' => 2, 'allow_one' => 2, 'content_type' => 2,
-		  'valid' => 1, 'clean' => 1, 'allow_empty' => 1, 'note' => 1,
-		  'multiple' => 1, 'split' => 1, 'list' => 1, 'bad_value' => 1, 
-		  'error' => 1, 'errmsg' => 1, 'warn' => 1, 'undocumented' => 1,
-		  'alias' => 1, 'key' => 1, 'default' => 1, 'before' => 1 );
+my %DIRECTIVE = ( param => 2, optional => 2, mandatory => 2,
+		  together => 2, at_most_one => 2, ignore => 2,
+		  require => 2, allow => 2, require_one => 2,
+		  require_any => 2, allow_one => 2, content_type => 2,
+		  valid => 1, clean => 1, allow_empty => 1, note => 1,
+		  multiple => 1, split => 1, list => 1, bad_value => 1, 
+		  error => 1, errmsg => 1, warn => 1, undocumented => 1,
+		  alias => 1, key => 1, default => 1, before => 1 );
+
 
 # Categorize the rule types
 
-my %CATEGORY = ( 'param' => 'param', 
-		 'optional' => 'param', 
-		 'mandatory' => 'param',
-		 'together' => 'modifier', 
-		 'at_most_one' => 'modifier', 
-		 'ignore' => 'modifier',
-		 'require' => 'include', 
-		 'allow' => 'include',
-		 'require_one' => 'constraint',
-		 'allow_one' => 'constraint',
-		 'require_any' => 'constraint',
-		 'content_type' => 'content' );		 
+my %CATEGORY = ( param => 'param', 
+		 optional => 'param', 
+		 mandatory => 'param',
+		 together => 'modifier', 
+		 at_most_one => 'modifier', 
+		 ignore => 'modifier',
+		 require => 'include', 
+		 allow => 'include',
+		 require_one => 'constraint',
+		 allow_one => 'constraint',
+		 require_any => 'constraint',
+		 content_type => 'content' );		 
+
 
 # List the special validators.
 
-my (%VALIDATOR_DEF) = ( 'FLAG_VALUE' => 1, 'ANY_VALUE' => 1 );
+my (%VALIDATOR_DEF) = ( FLAG_VALUE => 1, ANY_VALUE => 1 );
 
 my (%CLEANER_DEF) = ( 'uc' => eval 'sub { return uc $_[0] }',
 		      'lc' => eval 'sub { return lc $_[0] }',
 		      'fc' => $case_fold );
+
 
 # add_rules ( ruleset, rule ... )
 # 
@@ -1389,9 +1409,10 @@ sub add_rules {
 	croak "each record must include a key that specifies the rule type, e.g. 'param' or 'allow'"
 	    unless $type;
 	
-	# If we have any documentation strings collected up, then they belong to the previous
-	# rule.  If the current rule is a parameter rule, then add the collected documentation to
-	# the previous rule and set this new rule as the target for subsequent documentation.
+	# If we have any documentation strings collected up, then they belong to the
+	# previous rule. If the current rule is a parameter rule or inclusion rule, then
+	# add the collected documentation to the previous rule and set this new rule as
+	# the target for subsequent documentation.
 	
 	if ( $CATEGORY{$type} ne 'modifier' )
 	{
@@ -1399,20 +1420,7 @@ sub add_rules {
 	    $doc_rule = $rr;
 	    @doc_lines = ();
 	}
-	
-	# If the previous rule is an 'include' or 'constraint' rule, then any subsequent
-	# documentation should become an ordinary paragraph; so set $doc_rule to undefined.  If
-	# the previous rule is a 'modifier' rule, and if $doc_rule is not empty, then its
-	# documentation should be added to that previously encountered parameter rule.
-	
-	# elsif ( $CATEGORY{$type} ne 'modifier' )
-	# {
-	#     $self->add_doc($rs, $doc_rule);
-	#     $self->add_doc($rs, undef, @doc_lines);
-	#     $doc_rule = undef;
-	#     @doc_lines = ();
-	# }
-	
+		
 	# Now process the rule according to its type.
 	
 	my $typevalue = $rule->{$type};
@@ -1458,10 +1466,9 @@ sub add_rules {
 	    
 	    $rs->{params}{$typevalue} = 1;
 	    
-	    # If a default value was given, run it through all of the
-	    # validators in turn until it passes one of them.  Store the
-	    # resulting clean value.  If the default does not pass any of the
-	    # validators, throw an error.
+	    # If a default value was given, run it through all of the validators in turn
+	    # until it passes one of them. Store the resulting clean value. If the
+	    # default does not pass any of the validators, throw an exception.
 	    
 	    if ( defined $rr->{default} )
 	    {
@@ -1497,8 +1504,6 @@ sub add_rules {
 	    
 	    foreach my $arg (@params)
 	    {
-		# croak "parameter '$arg' was not defined" unless defined
-		# $rs->{params}{$arg} || $type eq 'ignore';
 		push @{$rr->{param}}, $arg;
 	    }
 	    
@@ -1578,8 +1583,8 @@ sub add_rules {
 		my ($short, $long) = split /\s*=\s*/, $t;
 		$long ||= $MEDIA_TYPE{$short};
 		
-		croak "unknown content type for '$short': you must specify a full content type with '$short=some/type'"
-		    unless $long;
+		croak "unknown content type for '$short': you must specify a full content " .
+		    "type with '$short=some/type'" unless $long;
 		
 		croak "type '$short' cannot be specified twice" if defined $rr->{type_map}{$short};
 		
@@ -1597,10 +1602,9 @@ sub add_rules {
     }
     
     # If we have documentation strings collected up, then they belong to the
-    # last-defined rule.  Then call add_doc with a special parameter
-    # to close any pending lists.
+    # last-defined rule. So call add_doc to close any pending lists.
     
-    $self->add_doc($rs, $doc_rule, @doc_lines);
+    $self->add_doc($rs, $doc_rule, @doc_lines) if @doc_lines;
 }
 
 
@@ -1685,7 +1689,7 @@ sub add_doc {
 	{
 	    push @{$rs->{doc_items}}, process_doc($body, 1);
 	    $rr->{doc_ref} = \$rs->{doc_items}[-1];
-	    weaken $rs->{doc_ref};
+	    weaken $rr->{doc_ref};
 	}
     }
     
@@ -1708,7 +1712,7 @@ sub add_doc {
 }
 
 
-# process_doc ( )
+# process_doc ( docstring, item_body )
 # 
 # Make sure that the indicated string is valid POD.  In particular, if there
 # are any unclosed =over sections, close them at the end.  Throw an exception
@@ -1716,7 +1720,7 @@ sub add_doc {
 
 sub process_doc {
 
-    my ($docstring, $item_body) = @_;
+    my ($docstring, $is_item_body) = @_;
     
     my ($list_level) = 0;
     
@@ -1740,7 +1744,7 @@ sub process_doc {
 	
 	elsif ( $1 eq '=head' )
 	{
-	    croak "invalid POD string: =head inside =over" if $list_level > 0 or $item_body;
+	    croak "invalid POD string: =head inside =over" if $list_level > 0 or $is_item_body;
 	}
     }
     
@@ -1879,7 +1883,7 @@ sub generate_param_list {
 # generate_rule_list ( ruleset )
 #
 # Generate a list of the rules contained in this ruleset and its included
-# rulesets if any. Each rule is followed by its documentation string.
+# rulesets if any.
 
 sub generate_rule_list {
 
@@ -1923,7 +1927,7 @@ sub new_execution {
     croak "the second parameter to check_params() must be a hashref if defined"
 	if defined $context && (!ref $context || reftype $context ne 'HASH');
     
-    $context = {} unless defined $context;
+    $context ||= {};
     
     croak "the third parameter to check_params() must be a hashref or listref"
 	unless ref $input_params;
@@ -2028,6 +2032,8 @@ sub add_param {
 }
 
 
+# execute_validation ( validation_record, ruleset_name )
+# 
 # This function performs a validation using the given validation-progress
 # record, starting with the given ruleset, and returns a hash with the
 # results.
@@ -2085,8 +2091,8 @@ sub execute_validation {
     $result->{wn} = $vr->{wn};
     $result->{ig} = $vr->{ig};
     
-    # Now check for unrecognized parameters, and generate errors or warnings
-    # for them.
+    # Unless the 'ignore_unrecognized' setting was specified, check for unrecognized
+    # parameters, and generate errors or warnings for them.
     
     return $result if $self->{SETTINGS}{ignore_unrecognized};
     
@@ -2642,9 +2648,9 @@ sub add_error {
 	$msg = $rr->{$msg} || $vr->{settings}{$msg} || $ERROR_MSG{$msg} || $ERROR_MSG{ERR_DEFAULT};
     }
     
-    # Next, figure out the error key.  If the rule has a 'key' directive, use
-    # that.  Otherwise determine it according to the rule type, ruleset name,
-    # and rule number.
+    # Next, figure out the error key. If the rule has a 'key' directive, use that. If
+    # the rule is a parameter rule, use the parameter name. Otherwise use the
+    # stringified rule reference as a key.
     
     my $err_key = $rr->{key}				      ? $rr->{key}
 		: $rr->{type} eq 'param'		      ? $rr->{param}
@@ -2681,9 +2687,9 @@ sub add_warning {
 	$msg = $rr->{$msg} || $vr->{settings}{$msg} || $ERROR_MSG{$msg} || $ERROR_MSG{ERR_DEFAULT};
     }
     
-    # Next, figure out the warning key.  If the rule has a 'key' directive, use
-    # that.  Otherwise determine it according to the rule type, ruleset name,
-    # and rule number.
+    # Next, figure out the warning key. If the rule has a 'key' directive, use that. If
+    # the rule is a parameter rule, use the parameter name. Otherwise use the
+    # stringified rule reference as a key.
     
     my $warn_key = $rr->{key}				      ? $rr->{key}
 		 : $rr->{type} eq 'param'		      ? $rr->{param}
