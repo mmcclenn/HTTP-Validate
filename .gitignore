@@ -1,0 +1,5 @@
+META.*
+MYMETA.*
+blib/
+Build
+*~

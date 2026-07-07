@@ -11,16 +11,16 @@ use Scalar::Util qw( reftype weaken looks_like_number );
 # for casefolding enum values.  Otherwise, we default to 'lc'.
 
 my $case_fold = $] >= 5.016		    ? eval 'sub { return CORE::fc $_[0] }'
-	      : $INC{'Unicode/CaseFold.pm'} ? eval 'sub { return Unicode:CaseFold::fc $_[0] }'
+	      : $INC{'Unicode/CaseFold.pm'} ? eval 'sub { return Unicode::CaseFold::fc $_[0] }'
 	      : 			      eval 'sub { return lc $_[0] }';
 
-our $VERSION = '0.986';
+our $VERSION = '1.0';
 
 =head1 NAME
 
 HTTP::Validate - validate and clean HTTP parameter values according to a set of rules
 
-Version 0.986
+Version 1.0
 
 =head1 DESCRIPTION
 
@@ -391,7 +391,7 @@ This attribute specifies the error message to be returned if the rule fails,
 overriding the default message.  For example:
 
     define_ruleset( 'specifier' => 
-        { param => 'name', valid => STRING_VALUE },
+        { param => 'name', valid => ANY_VALUE },
         { param => 'id', valid => POS_VALUE });
     
     define_ruleset( 'my_route' =>
@@ -1008,7 +1008,7 @@ sub document_params {
 This function returns a list of the names of all parameters accepted by the
 specified ruleset, including those accepted by included rulesets.
 
-    my @parameter_names = list_ruleset_params($ruleset_name);
+    my @parameter_names = list_params($ruleset_name);
 
 This may be useful if your validations allow unrecognized parameters, as it
 enables you to determine which of the parameters in a given request are
@@ -1279,7 +1279,7 @@ sub add_rules {
 		     $search_for eq ($rule_i->{param} || $rule_i->{optional} ||
 				     $rule_i->{mandatory}) ||
 		     $rule_i->{type} eq 'include' && 
-		     $search_for eq ($rule_i->{allow} || $rule_i->{require}) )
+		     $search_for eq $rule_i->{ruleset} )
 		{
 		    splice $rs->{rules}->@*, $i, 0, $rr;
 		    $inserted = 1;
@@ -1886,8 +1886,7 @@ sub generate_rule_list {
     {
 	if ( ref $item && $item->{type} eq 'include' )
 	{
-	    my $included_name = $item->{allow} || $item->{require};
-	    push @rules, $self->generate_rule_list($included_name, $uniq);
+	    push @rules, $self->generate_rule_list($item->{ruleset}, $uniq);
 	}
 
 	elsif ( ref $item eq 'HASH' )
@@ -1934,10 +1933,12 @@ sub new_execution {
     elsif ( reftype $input_params eq 'ARRAY' )
     {
 	# Look for hashrefs at the beginning of the list and unpack them.
+
+	my @input_params = @$input_params;
 	
-	while ( ref $input_params->[0] && reftype $input_params->[0] eq 'HASH' )
+	while ( ref $input_params[0] && reftype $input_params[0] eq 'HASH' )
 	{
-	    my $p = shift @$input_params;
+	    my $p = shift @input_params;
 	    
 	    foreach my $x (keys %$p)
 	    {
@@ -1947,9 +1948,9 @@ sub new_execution {
 	
 	# All other items must be name/value pairs.
 	
-	while ( @$input_params )
+	while ( @input_params )
 	{
-	    my $p = shift @$input_params;
+	    my $p = shift @input_params;
 	    
 	    if ( ref $p )
 	    {
@@ -1958,7 +1959,7 @@ sub new_execution {
 	    
 	    else
 	    {
-		add_param($unpacked_params, $p, shift @$input_params);
+		add_param($unpacked_params, $p, shift @input_params);
 	    }
 	}
     }
@@ -2599,7 +2600,7 @@ sub validate_ruleset {
 	    }
 	}
     }
-};
+}
 
 
 # Helper function - given a hashref to use as a scratchpad, returns true the
