@@ -1,5 +1,7 @@
+HTTP-Validate*.tar.gz
 META.*
 MYMETA.*
+_build/
 blib/
 Build
 *~
