@@ -110,7 +110,7 @@ The validation process starts with the definition of one or more sets of rules.
 This is done via the L</define_ruleset> keyword.  For example:
 
     define_ruleset 'some_params' =>
-        { param => 'id', valid => POS_VALUE };
+        { param => 'id', valid => POS_VALUE },
         { param => 'short', valid => FLAG_VALUE },
 	{ param => 'full', valid => FLAG_VALUE },
         { at_most_one => ['short', 'full'],
@@ -141,87 +141,78 @@ request.
 
 =back
 
-You can define as many rulesets as you wish.  For each URL path recognized by
-your code, you can use the L</check_params> function to validate the request
-parameters against the appropriate ruleset for that path.  If the given
-parameter values are not valid, one or more error messages will be returned.
-These messages should be sent back to the HTTP client, in order to instruct
-the user or programmer who originally generated the request how to amend the
-parameters so that the request will succeed.
+You can define as many rulesets as you wish. For each URL path recognized by your code,
+you can use the L</check_params> function to validate the request parameters against the
+appropriate ruleset for that path. If the given parameter values are not valid, one or
+more error messages will be returned. These messages should be sent back to the HTTP
+client, in order to instruct the user or programmer who originally generated the request
+how to amend the parameters so that the request will succeed.
 
-During the validation process, a set of parameter values are considered to
-"pass" against a given ruleset if they are consistent with all of its rules.
-Rulesets may be included inside other rulesets by means of L</allow> and
-L</require> rules.  This allows you to define common rulesets to validate
-various groups of parameters, and then combine them together into specific
-rulesets for use with different URL paths.
+During the validation process, a set of parameter values are considered to "pass"
+against a given ruleset if they are consistent with all of its rules. Rulesets may be
+included inside other rulesets by means of L</allow> and L</require> rules. This allows
+you to define common rulesets to validate various groups of parameters, and then combine
+them together into specific rulesets for use with different URL paths.
 
-A ruleset is considered to be "fulfilled" by a request if at least one
-parameter mentioned in a L</param> or L</mandatory> rule is included in that
-request, or trivially if the ruleset does not contain any rules of those
-types.  When you use L</check_params> to validate a request against a
-particular ruleset, the request will be rejected unless the following are both
-true:
+A ruleset is considered to be "fulfilled" by a request if at least one parameter
+mentioned in a L</param> rule is included in that request, or trivially if the ruleset
+does not contain any rules of those types. When you use L</check_params> to validate a
+request against a particular ruleset, the request will be rejected unless the following
+are both true:
 
 =over 4
 
 =item *
 
-The request passes against the specified ruleset and all those that it
-includes.
+The request passes against the specified ruleset and all those that it includes.
 
 =item *
 
 The specified ruleset is fulfilled, along with any other rulesets included by
-L</require> rules.  Rulesets included by L</allow> rules do not have to be
-fulfilled.
+L</require> rules. Rulesets included by L</allow> rules do not have to be fulfilled.
 
 =back
 
-This provides you with a lot of flexibilty as to requiring or not requiring
-various parameters.  Note that a ruleset without any L</param> or
-L</mandatory> rules is automatically fulfilled, which allows you to make all
-of the paramters optional if you wish.  You can augment this mechanism by
-using L</together> and L</at_most_one> rules to specify which parameters must
-or must not be used together.
+This provides you with a lot of flexibilty as to requiring or not requiring various
+parameters. Note that a ruleset without any L</param> rules is automatically fulfilled,
+which allows you to make all of the paramters optional if you wish. You can augment this
+mechanism by using L</together> and L</at_most_one> rules to specify which parameters
+must or must not be used together.
 
 =head2 Ruleset names
 
-Each ruleset must have a unique name, which can be any non-empty
-string.  You may name them after paths, parameters, functionality ("display",
-"filter") or whatever else makes sense to you.
+Each ruleset must have a unique name, which can be any non-empty string. You may name
+them after paths, parameters, functionality ("display", "filter") or whatever else makes
+sense to you.
 
 =head2 Ordering of rules
 
-The rules in a given ruleset are always checked in the order they were
-defined.  Rulesets that are included via L</allow> and L</require> rules are
-checked immediately when the including rule is evaluated.  Each ruleset is
-checked at most once per validation, even if it is included multiple times.
+The rules in a given ruleset are always checked in the order they were defined. Rulesets
+that are included via L</allow> and L</require> rules are checked immediately when the
+including rule is evaluated. Each ruleset is checked at most once per validation, even
+if it is included multiple times.
 
-You should be cautious about including multiple parameter rules that
-correspond to the same parameter name, as this can lead to situations where no
-possible value is correct.
+You should be cautious about including multiple parameter rules that correspond to the
+same parameter name, as this can lead to situations where no possible value is correct.
 
 =head2 Unrecognized parameters
 
-By default, a request will be rejected with an appropriate error message if it
-contains any parameters not mentioned in any of the checked rulesets.  This
-can be overridden (see below) to generate warnings instead.  However, please
-think carefully before choosing this option.  Allowing unrecognized parameters
-opens up the possibility that optional parameters will be accidentally
-misspelled and thus ignored, so that the results are mysteriously different
-from what was expected.  If you override this behavior, you should make sure that
-any resulting warnings are explicitly displayed in the response that you
+By default, a request will be rejected with an appropriate error message if it contains
+any parameters not mentioned in any of the checked rulesets. This can be overridden (see
+below) to generate warnings instead. However, please think carefully before choosing
+this option. Allowing unrecognized parameters opens up the possibility that optional
+parameters will be accidentally misspelled and thus ignored, so that the results are
+mysteriously different from what was expected. If you override this behavior, you should
+make sure that any resulting warnings are explicitly displayed in the response that you
 generate.
 
 =head2 Rule syntax
 
-Every rule is represented by a hashref that contains a key indicating the rule
-type.  For clarity, you should always write this key first.  It is an error to
-include more than one of these keys in a single rule.  You may optionally
-include additional keys to specify what are the acceptable values for this
-parameter, what error message should be returned if the parameter value is not
-acceptable, and L<many other options|/Other keys>.
+Every rule is represented by a hashref that contains a key indicating the rule type. For
+clarity, you should always write this key first. It is an error to include more than one
+of these keys in a single rule. You may optionally include additional keys to specify
+what are the acceptable values for this parameter, what error message should be returned
+if the parameter value is not acceptable, and L<many other options|/Other keys>.
 
 =head3 Parameter rules
 
@@ -231,115 +222,111 @@ The following three types of rules define the recognized parameter names.
 
     { param => <parameter_name>, valid => <validator> ... }
 
-If the specified parameter is present with a non-empty value, then its value
-must pass one of the specified validators.  If it passes any of them, the rest
-are ignored.  If it does not pass any of them, then an appropriate error
-message will be generated.  If no validators are specified, then the value
-will be accepted no matter what it is.
+If the specified parameter is present with a non-empty value, then its value must pass
+one of the specified validators. If it passes any of them, the rest are ignored. If it
+does not pass any of them, then an appropriate error message will be generated. If no
+validators are specified, then the value will be accepted no matter what it is.
 
-If the specified parameter is present and its value is valid, then the
-containing ruleset will be marked as "fulfilled".  You could use this, for
-example, with a query URL in order to require that the query not be empty
-but instead contain at least one significant criterion.  The parameters that
-count as "significant" would be declared by C<param> rules, the others by
-C<optional> rules.
+If the specified parameter is present, then the containing ruleset will be marked as
+"fulfilled". You could use this, for example, with a query URL in order to require that
+the query not be empty but instead contain at least one significant criterion. The
+parameters that count as "significant" would be declared by C<param> rules, the others
+by C<optional> rules.
 
 =head4 optional
 
     { optional => <parameter_name>, valid => <validator> ... }
 
-An C<optional> rule is identical to a C<param> rule, except that the presence
-or absence of the parameter will have no effect on whether or not the
-containing ruleset is fulfilled. A ruleset in which all of the parameter rules
-are C<optional> will always be fulfilled.  This kind of rule is useful in
-validating URL parameters, especially for GET requests.
+An C<optional> rule is identical to a C<param> rule, except that the presence or absence
+of the parameter will have no effect on whether or not the containing ruleset is
+fulfilled. A ruleset in which all of the parameter rules are C<optional> will always be
+fulfilled. This kind of rule is useful in validating URL parameters, especially for GET
+requests.
 
 =head4 mandatory
 
     { mandatory => <parameter_name>, valid => <validator> ... }
 
-A C<mandatory> rule is identical to a C<param> rule, except that this
-parameter is required to be present with a non-empty value regardless of the
-presence or absence of other parameters.  If it is not, then an error message
-will be generated.  This kind of rule can be useful when validating HTML form
-submissions, for use with fields such as "name" that must always be filled in.
+A C<mandatory> rule is identical to an C<optional> rule, except that this parameter is
+required to be present with a non-empty value regardless of the presence or absence of
+other parameters. If it is not, then an error message will be generated. This kind of
+rule can be useful when validating HTML form submissions, for use with fields such as
+"name" that must always be filled in.
 
 =head3 Parameter constraint rules
 
-The following rule types can be used to specify additional constraints on the
-presence or absence of parameter names.
+The following rule types can be used to specify additional constraints on the presence
+or absence of parameter names.
 
 =head4 together
 
     { together => [ <parameter_name> ... ] }
 
-If one of the listed parameters is present, then all of them must be.
-This can be used with parameters such as 'longitude' and 'latitude', where
-neither one makes sense without the other.
+If one of the listed parameters is present, then all of them must be. This can be used
+with parameters such as 'longitude' and 'latitude', where neither one makes sense
+without the other.
 
 =head4 at_most_one
 
     { at_most_one => [ <parameter_name> ... ] }
 
-At most one of the listed parameters may be present.  This can be used along
-with a series of C<param> rules to require that exactly one of a particular
-set of parameters is provided.
+At most one of the listed parameters may be present. This can be used along with a
+series of C<param> rules to require that exactly one of a particular set of parameters
+is provided.
 
 =head4 ignore
 
     { ignore => [ <parameter_name> ... ] }
 
-The specified parameter or parameters will be ignored if present, and will not
-be included in the set of reported parameter values.  This rule can be used to
-prevent requests from being rejected with "unrecognized parameter" errors in
-cases where spurious parameters may be present.  If you are specifying only one
-parameter name, it does need not be in a listref.
+The specified parameter or parameters will be ignored if present, and will not be
+included in the set of reported parameter values. This rule can be used to prevent
+requests from being rejected with "unrecognized parameter" errors in cases where
+spurious parameters may be present. If you are specifying only one parameter name, it
+does need not be in a listref.
 
 =head3 Inclusion rules
 
-The following rule types can be used to include one ruleset inside of another.
-This allows you, for example, to define rulesets for validating different
-groups of parameters and then combine them into specific rulesets for use with
-different URL paths.
+The following rule types can be used to include one ruleset inside of another. This
+allows you, for example, to define rulesets for validating different groups of
+parameters and then combine them into specific rulesets for use with different URL
+paths.
 
-It is okay for an included ruleset to itself include other rulesets.  A given
-ruleset is checked at most once per validation no matter how many times it is
-included.
+It is okay for an included ruleset to itself include other rulesets. A given ruleset is
+checked at most once per validation no matter how many times it is included.
 
 =head4 allow
 
     { allow => <ruleset_name> }
 
-A rule of this type is essentially an 'include' statement.  If this rule is
-encountered during a validation, it causes the named ruleset to be checked
-immediately.  The parameters must pass against this ruleset, but it does not
-have to be fulfilled.
+A rule of this type is essentially an 'include' statement. If this rule is encountered
+during a validation, it causes the named ruleset to be checked immediately. The
+parameters must pass against this ruleset, but it does not have to be fulfilled.
 
 =head4 require
 
     { require => <ruleset_name> }
 
-This is a variant of C<allow>, with an additional constraint.  The validation
-will fail unless the named ruleset not only passes but is also fulfilled by
-the parameters.  You could use this, for example, with a query URL in order to
-require that the query not be empty but instead contain at least one
-significant criterion.  The parameters that count as "significant" would be
-declared by L</param> rules, the others by L</optional> rules.
+This is a variant of C<allow>, with an additional constraint. The validation will fail
+unless the named ruleset not only passes but is also fulfilled by the parameters. You
+could use this, for example, with a query URL in order to require that the query not be
+empty but instead contain at least one significant criterion. The parameters that count
+as "significant" would be declared by L</param> rules, the others by L</optional> or
+L</mandatory> rules.
 
 =head3 Inclusion constraint rules
 
-The following rule types can be used to specify additional constraints on the
-inclusion of rulesets.
+The following rule types can be used to specify additional constraints on the inclusion
+of rulesets.
 
 =head4 require_one
 
     { require_one => [ <ruleset_name> ... ] }
 
-You can use a rule of this type to place an additional constraint on a list of
-rulesets already included with L<inclusion rules|/inclusion rules>.  Exactly
-one of the named rulesets must be fulfilled, or else the request is rejected.
-You can use this, for example, to ensure that a request includes either a
-parameter from group A or one from group B, but not both.
+You can use a rule of this type to place an additional constraint on a list of rulesets
+already included with L<inclusion rules|/inclusion rules>. Exactly one of the named
+rulesets must be fulfilled, or else the request is rejected. You can use this, for
+example, to ensure that a request includes either a parameter from group A or one from
+group B, but not both.
 
 =head4 require_any
 
@@ -2808,6 +2795,8 @@ sub passed {
 
 =head3 errors
 
+=head3 errors(key)
+
 In a scalar context, this returns the number of errors generated by this
 validation.  In a list context, it returns a list of error messages.  If an
 argument is given, only messages whose key equals the argument are returned.
@@ -2857,6 +2846,8 @@ sub error_keys {
 
 
 =head3 warnings
+
+=head3 warnings(key)
 
 In a scalar context, this returns the number of warnings generated by the
 validation.  In a list context, it returns a list of warning messages.  If an
@@ -2941,10 +2932,12 @@ sub values {
     return $self->{clean};
 }
 
-=head3 value
 
-Returns the value of the specified parameter, or undef if that parameter was
-not specified in the request or if its value was invalid.
+=head3 value(parameter_name)
+
+Returns the cleaned value of the specified parameter, or undef if that parameter was not
+specified in the request or if its value was invalid. If the parameter can take multiple
+values, then the result of this function will be a listref.
 
 =cut
 
@@ -2956,7 +2949,35 @@ sub value {
 }
 
 
-=head3 specified
+=head3 value_list(parameter_name)
+
+If called in list context, this method returns the cleaned value(s) of the specified
+parameter, or the empty list if that parameter was not specified in the request or if no
+valid values were given. If called in scalar context, it returns the number of values.
+You would typically use this with a parameter whose rule hashref includes either 'list',
+'split', or 'multiple'.
+
+=cut
+
+sub value_list {
+
+    my ($self, $param) = @_;
+    
+    return () unless exists $self->{clean}{$param};
+    
+    if ( ref $self->{clean}{$param} eq 'ARRAY' )
+    {
+	return @{$self->{clean}{$param}};
+    }
+    
+    else
+    {
+	return ($self->{clean}{$param});
+    }
+}
+
+
+=head3 specified(parameter_name)
 
 Returns true if the specified parameter was specified in the request with at least
 one value, whether or not that value was valid.  Returns false otherwise.
@@ -2982,7 +3003,7 @@ submission resulted in errors.
 
 sub raw {
     
-    my ($self, $param) = @_;
+    my ($self) = @_;
     
     return $self->{raw};
 }
@@ -3145,7 +3166,7 @@ sub DECI_VALUE {
 };
 
 
-=head3 MATCH_VALUE
+=head3 MATCH_VALUE(pattern)
 
 This validator accepts any string that matches the specified pattern, and
 rejects any that does not.  If you specify the pattern as a string, it will be
@@ -3227,10 +3248,8 @@ sub ENUM_VALUE {
 	push @documented, $k unless $undoc;
     }
     
-    #my @non_empty = grep { defined $_ && $_ ne '' } @_;
     croak "ENUM_VALUE requires at least one value" unless keys %accepted;
     
-    # my %accepted = map { $case_fold->($_) => $_ } @non_empty;
     my $good_list = "'" . join("', '", @documented) . "'";
     
     return sub { return enum_value(shift, shift, \%accepted, $good_list) };
@@ -3283,39 +3302,6 @@ and behaves like 'BOOLEAN_VALUE' otherwise.
 =cut
 
 sub FLAG_VALUE { return 'FLAG_VALUE'; };
-
-
-# =head3 EMPTY_VALUE
-
-# This validator accepts only the empty value.  You can use this when you want a
-# ruleset to be fulfilled even if the specified parameter is given an empty
-# value.  This will typically be used along with at least one other validator for the
-# same parameter.  For example:
-
-#     define_ruleset foo =>
-#         { param => 'bar', valid => [EMPTY_VALUE, POS_VALUE] };
-
-# This rule would be satisfied if the parameter 'bar' is given either an empty
-# value or a value that is a positive integer.  The ruleset will be fulfilled in
-# either case, but will not be fulfilled if 'bar' is not mentioned at all.  For
-# best results EMPTY_VALUE should not be the last validator in the list, because
-# if a value fails all of the validators then the last error message is reported
-# and its error message is by necessity not very helpful.
-
-# =cut
-
-# sub empty_value {
-    
-#     my ($value, $context) = @_;
-    
-#     return if !defined $value || $value eq '';
-#     return { error => "parameter {param} must be empty unless it is given a valid value" };
-# }
-
-# sub EMPTY_VALUE {
-
-#     return 'EMPTY_VALUE';
-# };
 
 
 =head3 ANY_VALUE
